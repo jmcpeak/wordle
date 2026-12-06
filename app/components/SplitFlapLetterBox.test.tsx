@@ -6,7 +6,7 @@ import {
   WIN_COUNT_UP_STAGGER_MS,
 } from '@/constants';
 import { renderWithTheme } from '@/testUtils/renderWithTheme';
-import { darkTheme } from '@/themes';
+import { darkTheme, lightTheme } from '@/themes';
 import { getSplitFlapCountUpStartChar } from '@/utils/splitFlapDrum';
 
 describe('SplitFlapLetterBox', () => {
@@ -153,11 +153,17 @@ describe('SplitFlapLetterBox', () => {
     expect(tile.querySelector('[data-split-flap-front]')).toBeTruthy();
     expect(tile.querySelector('[data-split-flap-back]')).toBeTruthy();
     expect(tile.textContent).toMatch(/C/);
-    const newTop = tile.querySelector(
-      '[data-split-flap-new-top]',
-    ) as HTMLElement;
-    expect(newTop.style.getPropertyValue('--split-flap-start-bg')).toBeTruthy();
-    expect(newTop.style.getPropertyValue('--split-flap-end-bg')).toBeTruthy();
+    expect(tile.style.getPropertyValue('--split-flap-start-bg')).toBe(
+      lightTheme.palette.common.white,
+    );
+    expect(tile.style.getPropertyValue('--split-flap-start-border')).toBe(
+      lightTheme.palette.grey[300],
+    );
+    for (const token of ['--split-flap-end-bg', '--split-flap-end-border']) {
+      expect(tile.style.getPropertyValue(token)).toBe(
+        lightTheme.palette.game.correct,
+      );
+    }
   });
 
   it('letterEnter flaps clear → C → C', () => {
@@ -191,7 +197,7 @@ describe('SplitFlapLetterBox', () => {
     expect(onDrumComplete).toHaveBeenCalledOnce();
   });
 
-  it('keeps delayed winning C tile green before count-up starts', () => {
+  it('keeps the winning tile and its frame green before, during, and after count-up', () => {
     renderWithTheme(
       <SplitFlapLetterBox
         aria-label="winning-cell"
@@ -200,13 +206,14 @@ describe('SplitFlapLetterBox', () => {
         animation={{ type: 'winning', index: 1 }}
         drumStartChar=""
       />,
-      darkTheme,
+      lightTheme,
     );
 
     const idle = screen.getByLabelText('winning-cell');
     expect(idle.textContent).toMatch(/C/);
     expect(idle.textContent).not.toMatch(/A/);
     expect(getComputedStyle(idle).backgroundColor).toBe('rgb(106, 170, 100)');
+    expect(getComputedStyle(idle).borderColor).toBe('rgb(106, 170, 100)');
 
     act(() => {
       vi.advanceTimersByTime(WIN_COUNT_UP_STAGGER_MS - 1);
@@ -228,6 +235,7 @@ describe('SplitFlapLetterBox', () => {
     expect(getComputedStyle(folding).backgroundColor).toBe(
       'rgb(106, 170, 100)',
     );
+    expect(getComputedStyle(folding).borderColor).toBe('rgb(106, 170, 100)');
 
     act(() => {
       vi.advanceTimersByTime(SPLIT_FLAP_FLIP_DURATION_MS * 4);
@@ -237,6 +245,7 @@ describe('SplitFlapLetterBox', () => {
     expect(getComputedStyle(settled).backgroundColor).toBe(
       'rgb(106, 170, 100)',
     );
+    expect(getComputedStyle(settled).borderColor).toBe('rgb(106, 170, 100)');
   });
 
   it('keeps delayed losing C tile red before count-up starts', () => {

@@ -26,8 +26,8 @@ import {
 } from '@/utils/splitFlapDrum';
 import {
   getDrumStepFaces,
-  getNewTopRevealCssVars,
   getSplitFlapAnimations,
+  getSplitFlapCssVars,
   getSplitFlapFaces,
   REVEAL_SPLIT_FLAP_DURATION_MS,
   type SplitFlapFaces,
@@ -127,6 +127,14 @@ const FLAP_BACK_SX = {
   borderTop: '1px solid rgba(0, 0, 0, 0.45)',
 } as const;
 
+const IDLE_SPLIT_FLAP_ANIMATIONS = {
+  frontAnimation: 'none',
+  backAnimation: 'none',
+  newTopAnimation: 'none',
+  edgeAnimation: 'none',
+  animationDelay: '0ms',
+} as const;
+
 type FlapUnitProps = {
   ariaLabel: string;
   disabled?: boolean;
@@ -150,21 +158,19 @@ function SplitFlapUnit({
 }: FlapUnitProps) {
   const theme = useTheme();
   const size = `calc(${theme.spacing(CELL_SPACING.xs)} * ${sizeScale})`;
-  const { frontAnimation, backAnimation, newTopAnimation, animationDelay } =
-    animate
-      ? getSplitFlapAnimations(faces, flipDurationMs)
-      : {
-          frontAnimation: 'none',
-          backAnimation: 'none',
-          newTopAnimation: 'none',
-          animationDelay: '0ms',
-        };
+  const {
+    frontAnimation,
+    backAnimation,
+    newTopAnimation,
+    edgeAnimation,
+    animationDelay,
+  } = animate
+    ? getSplitFlapAnimations(faces, flipDurationMs)
+    : IDLE_SPLIT_FLAP_ANIMATIONS;
 
   const bottomChar = animate ? fromChar : toChar;
   const bottomBackground = animate
-    ? faces.fromBlank && faces.startBackground === 'transparent'
-      ? 'transparent'
-      : faces.startBackground
+    ? faces.startBackground
     : faces.endBackground;
   const bottomText = animate ? faces.startText : faces.endText;
 
@@ -183,13 +189,18 @@ function SplitFlapUnit({
     <Box
       aria-label={ariaLabel}
       role="img"
+      style={
+        edgeAnimation !== 'none' || newTopAnimation !== 'none'
+          ? getSplitFlapCssVars(faces)
+          : undefined
+      }
       sx={{
         position: 'relative',
         width: size,
         height: size,
         m: CELL_MARGIN,
         border: '2px solid',
-        borderColor: faces.borderColor,
+        borderColor: animate ? faces.startBorderColor : faces.endBorderColor,
         boxSizing: 'border-box',
         perspective: `${280 * sizeScale}px`,
         perspectiveOrigin: '50% 50%',
@@ -199,6 +210,9 @@ function SplitFlapUnit({
         zIndex: 0,
         backgroundColor: animate ? faces.startBackground : faces.endBackground,
         color: animate ? faces.startText : faces.endText,
+        ...(edgeAnimation !== 'none'
+          ? { animation: edgeAnimation, animationDelay }
+          : null),
         opacity: disabled ? 0.5 : 1,
         pointerEvents: disabled ? 'none' : 'auto',
         ...theme.typography.letterCell,
@@ -210,11 +224,19 @@ function SplitFlapUnit({
           fontSize: sizeScale === 1 ? '2.2rem' : `${2.2 * sizeScale}rem`,
         },
         '@media (prefers-reduced-motion: reduce)': {
+          ...(faces.colorChange
+            ? {
+                animation: 'none !important',
+                backgroundColor: `${faces.endBackground} !important`,
+                borderColor: `${faces.endBorderColor} !important`,
+              }
+            : null),
           '& [data-split-flap-front], & [data-split-flap-back]': {
             animation: 'none !important',
             visibility: 'hidden !important',
           },
           '& [data-split-flap-bottom], & [data-split-flap-new-top]': {
+            animation: 'none !important',
             backgroundColor: `${faces.endBackground} !important`,
             color: `${faces.endText} !important`,
           },
@@ -235,11 +257,6 @@ function SplitFlapUnit({
 
       <Box
         data-split-flap-new-top
-        style={
-          animate && newTopAnimation !== 'none'
-            ? getNewTopRevealCssVars(faces)
-            : undefined
-        }
         sx={{
           ...HALF_TOP_SX,
           // Settled (!animate): always end face. While folding, keep start fill
@@ -253,7 +270,7 @@ function SplitFlapUnit({
               ? faces.startText
               : faces.endText,
           zIndex: 1,
-          ...(animate && newTopAnimation !== 'none'
+          ...(newTopAnimation !== 'none'
             ? {
                 animation: newTopAnimation,
                 animationDelay,

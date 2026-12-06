@@ -52,8 +52,12 @@ export const CELL_SPACING = { xs: 8.25, sm: 6.25 } as const;
 /** Cell margin expressed as a theme.spacing multiplier. */
 export const CELL_MARGIN = 0.25;
 
-/** Stagger (s) between successive tiles in status reveal flips. */
-export const REVEAL_FLIP_STAGGER_S = 0.2;
+/** Stagger (ms) between successive tiles in status reveal flips. */
+const REVEAL_FLIP_STAGGER_MS = 200;
+
+export function getRevealFlipDelayMs(index: number): number {
+  return index * REVEAL_FLIP_STAGGER_MS;
+}
 
 /** Duration (ms) of the invalid-guess row shake. */
 export const SHAKE_DURATION_MS = 500;
@@ -74,16 +78,16 @@ export const REVEAL_STATUS_FLIP_DURATION_MS = SPLIT_FLAP_FLIP_DURATION_MS;
  * index * stagger + statusFlipDuration
  */
 export function getRevealColorSwapDelayMs(index: number): number {
-  return index * REVEAL_FLIP_STAGGER_S * 1000 + REVEAL_STATUS_FLIP_DURATION_MS;
+  return getRevealFlipDelayMs(index) + REVEAL_STATUS_FLIP_DURATION_MS;
 }
 
 /**
  * Total time (ms) for the reveal flip to finish on the last tile.
  * (WORD_LENGTH - 1) * stagger + statusFlipDuration
  */
-export const REVEAL_TOTAL_DURATION_MS =
-  (WORD_LENGTH - 1) * REVEAL_FLIP_STAGGER_S * 1000 +
-  REVEAL_STATUS_FLIP_DURATION_MS;
+export const REVEAL_TOTAL_DURATION_MS = getRevealColorSwapDelayMs(
+  WORD_LENGTH - 1,
+);
 
 /**
  * Duration (ms) of the winning count-up settle alone:
@@ -149,16 +153,18 @@ export const RESTART_SPLIT_FLAP_DURATION_MS =
 export const LOSS_PHASE2_DELAY_MS = RESTART_SPLIT_FLAP_DURATION_MS;
 
 /**
- * Total duration (ms) of loss phase 2 reveal:
- * row+cell stagger for the final row ("LOSE!") plus split-flap flip duration.
+ * The phrase folds and answer count-up start together in phase 2. Wait
+ * for whichever takes longer.
  */
-const LOSS_PHASE2_LAST_REVEAL_ROW_INDEX = MAX_GUESSES - 2;
-const LOSS_PHASE2_DURATION_MS =
-  LOSS_PHASE2_LAST_REVEAL_ROW_INDEX * LOSS_FLIP_ROW_STAGGER_MS +
+const LOSS_PHRASE_LAST_ROW_INDEX = 2; // THE / WORD / WAS
+const LOSS_PHRASE_DURATION_MS =
+  LOSS_PHRASE_LAST_ROW_INDEX * LOSS_FLIP_ROW_STAGGER_MS +
   (WORD_LENGTH - 1) * LOSS_FLIP_COL_STAGGER_MS +
   SPLIT_FLAP_FLIP_DURATION_MS;
 export const LOSS_ANIMATION_DURATION_MS =
-  LOSS_PHASE2_DELAY_MS + LOSS_PHASE2_DURATION_MS + WIN_COUNT_UP_DURATION_MS;
+  REVEAL_TOTAL_DURATION_MS +
+  LOSS_PHASE2_DELAY_MS +
+  Math.max(LOSS_PHRASE_DURATION_MS, WIN_COUNT_UP_DURATION_MS);
 
 /** Keyboard key layout constants (theme.spacing multipliers). */
 export const KEY_SIZING = {

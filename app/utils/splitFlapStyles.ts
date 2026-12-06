@@ -2,7 +2,7 @@ import type { Theme } from '@mui/material/styles';
 import { keyframes } from '@mui/system';
 import type { CSSProperties } from 'react';
 import {
-  REVEAL_FLIP_STAGGER_S,
+  getRevealFlipDelayMs,
   REVEAL_STATUS_FLIP_DURATION_MS,
   SPLIT_FLAP_FLIP_DURATION_MS,
 } from '@/constants';
@@ -26,7 +26,8 @@ export type SplitFlapFaces = {
   endBackground: string;
   startText: string;
   endText: string;
-  borderColor: string;
+  startBorderColor: string;
+  endBorderColor: string;
   delayMs: number;
   /** True when the fold starts on a blank/clear flap (opaque card, delayed new-top). */
   fromBlank: boolean;
@@ -108,13 +109,33 @@ const newTopRevealFold = keyframes`
   }
 `;
 
-export function getNewTopRevealCssVars(faces: SplitFlapFaces): CSSProperties {
+/**
+ * The typed frame swaps at the same point as the face. Keep the colors in
+ * variables so changing theme never restarts either animation.
+ */
+const revealEdgeFold = keyframes`
+  0%, 49.9% {
+    background-color: var(--split-flap-start-bg);
+    border-color: var(--split-flap-start-border);
+  }
+  50%, 100% {
+    background-color: var(--split-flap-end-bg);
+    border-color: var(--split-flap-end-border);
+  }
+`;
+
+type SplitFlapCssVars = CSSProperties &
+  Record<`--split-flap-${string}`, string>;
+
+export function getSplitFlapCssVars(faces: SplitFlapFaces): SplitFlapCssVars {
   return {
     '--split-flap-start-bg': faces.startBackground,
     '--split-flap-start-text': faces.startText,
+    '--split-flap-start-border': faces.startBorderColor,
     '--split-flap-end-bg': faces.endBackground,
     '--split-flap-end-text': faces.endText,
-  } as CSSProperties;
+    '--split-flap-end-border': faces.endBorderColor,
+  };
 }
 
 type DrumStepFaceOptions = {
@@ -172,7 +193,8 @@ export function getDrumStepFaces(
     endBackground: toBlank ? 'transparent' : filled,
     startText: startBlankTransparent ? 'transparent' : glyph,
     endText: toBlank ? 'transparent' : glyph,
-    borderColor,
+    startBorderColor: evaluated ? filled : borderColor,
+    endBorderColor: evaluated && !toBlank ? filled : borderColor,
     delayMs,
     fromBlank: startBlankTransparent,
     colorChange: false,
@@ -192,15 +214,15 @@ export function getSplitFlapFaces(
 
   switch (animation.type) {
     case 'reveal': {
-      // Mid-seam fold: typed card → green/yellow (not whole-tile center rotate).
-      const staggerMs = animation.index * REVEAL_FLIP_STAGGER_S * 1000;
+      // Mid-seam fold: typed card → evaluated status (including absent).
       return {
         startBackground: typedTileFill(theme),
         endBackground: statusBg,
         startText: typedTileText(theme),
         endText: white,
-        borderColor,
-        delayMs: staggerMs,
+        startBorderColor: borderColor,
+        endBorderColor: statusBg,
+        delayMs: getRevealFlipDelayMs(animation.index),
         fromBlank: false,
         colorChange: true,
       };
@@ -211,7 +233,8 @@ export function getSplitFlapFaces(
         endBackground: lossRed,
         startText: 'transparent',
         endText: white,
-        borderColor,
+        startBorderColor: borderColor,
+        endBorderColor: borderColor,
         delayMs,
         fromBlank: true,
         colorChange: false,
@@ -223,7 +246,8 @@ export function getSplitFlapFaces(
         endBackground: statusBg,
         startText: 'transparent',
         endText: hasLetter ? white : 'transparent',
-        borderColor,
+        startBorderColor: borderColor,
+        endBorderColor: borderColor,
         delayMs,
         fromBlank: true,
         colorChange: false,
@@ -258,6 +282,8 @@ export function getSplitFlapAnimations(
     backAnimation: `${flapBackFold} ${duration}`,
     /** Defer end face on new-top until fold midpoint (blank enter / color change). */
     newTopAnimation: deferNewTop ? `${newTopRevealFold} ${duration}` : 'none',
+    /** Drop the typed gray frame when the status color appears. */
+    edgeAnimation: faces.colorChange ? `${revealEdgeFold} ${duration}` : 'none',
     animationDelay: `${faces.delayMs}ms`,
   };
 }

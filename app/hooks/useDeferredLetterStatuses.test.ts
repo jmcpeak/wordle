@@ -1,11 +1,15 @@
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getRevealColorSwapDelayMs } from '@/constants';
 import { useDeferredLetterStatuses } from '@/hooks/useDeferredLetterStatuses';
 import type { LetterStatus } from '@/types';
 import { rebuildLetterStatuses } from '@/utils/gameLogic';
 
 describe('useDeferredLetterStatuses', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('shows store statuses immediately on initial render', () => {
     const letterStatuses: Record<string, LetterStatus> = {
       A: 'correct',
@@ -17,6 +21,30 @@ describe('useDeferredLetterStatuses', () => {
     );
 
     expect(result.current).toEqual(letterStatuses);
+  });
+
+  it('shows a loaded board immediately instead of replaying its last guess', () => {
+    vi.useFakeTimers();
+
+    const solution = 'CRANE';
+    const guesses = ['WORDS', 'POETS'];
+    const loadedStatuses = rebuildLetterStatuses(guesses, solution);
+
+    const { result, rerender } = renderHook(
+      ({ letterStatuses, guesses, solution }) =>
+        useDeferredLetterStatuses(letterStatuses, guesses, solution),
+      {
+        initialProps: {
+          letterStatuses: {} as Record<string, LetterStatus>,
+          guesses: [] as string[],
+          solution: '',
+        },
+      },
+    );
+
+    rerender({ letterStatuses: loadedStatuses, guesses, solution });
+
+    expect(result.current).toEqual(loadedStatuses);
   });
 
   it('defers each key until the matching tile reveal fold finishes', () => {
@@ -75,8 +103,6 @@ describe('useDeferredLetterStatuses', () => {
       );
     });
     expect(result.current).toEqual(nextStatuses);
-
-    vi.useRealTimers();
   });
 
   it('promotes a letter from present to correct when that tile reveals', () => {
@@ -124,8 +150,6 @@ describe('useDeferredLetterStatuses', () => {
       );
     });
     expect(result.current).toEqual(nextStatuses);
-
-    vi.useRealTimers();
   });
 
   it('resets immediately when the game restarts', () => {
@@ -145,5 +169,35 @@ describe('useDeferredLetterStatuses', () => {
 
     rerender({ letterStatuses: {}, guesses: [], solution: 'PLANT' });
     expect(result.current).toEqual({});
+  });
+
+  it('cancels pending keyboard colors when the board is replaced mid-reveal', () => {
+    vi.useFakeTimers();
+    const solution = 'CRANE';
+    const initialGuesses = ['WORDS'];
+    const nextGuesses = [...initialGuesses, 'POETS'];
+    const replacement = ['DANCE', 'CRATE'];
+    const initialStatuses = rebuildLetterStatuses(initialGuesses, solution);
+    const replacementStatuses = rebuildLetterStatuses(replacement, solution);
+    const { result, rerender } = renderHook(
+      ({ letterStatuses, guesses }) =>
+        useDeferredLetterStatuses(letterStatuses, guesses, solution),
+      {
+        initialProps: {
+          letterStatuses: initialStatuses,
+          guesses: initialGuesses,
+        },
+      },
+    );
+
+    rerender({
+      letterStatuses: rebuildLetterStatuses(nextGuesses, solution),
+      guesses: nextGuesses,
+    });
+    expect(result.current).toEqual(initialStatuses);
+
+    rerender({ letterStatuses: replacementStatuses, guesses: replacement });
+    act(() => vi.advanceTimersByTime(getRevealColorSwapDelayMs(4)));
+    expect(result.current).toEqual(replacementStatuses);
   });
 });

@@ -84,19 +84,15 @@ function getCellAnimation(
     isLossFlipToEmpty || isRestartFlipToEmpty || isPhase2SplitFlap,
   );
 
+  // Play Again takes priority over any reveal still mounted on the board,
+  // including the settled red answer row.
+  if (isRestartFlipToEmpty) return { type: 'restartFlipToEmpty', delay };
   if (isWinningRow) return { type: 'winning', index: colIndex };
-  // Enter reveal: only green (correct) and yellow (present) flip to color.
-  // Absent tiles keep their typed look / settle without a status flip.
-  if (isRevealingRow) {
-    if (status === 'correct' || status === 'present') {
-      return { type: 'reveal', index: colIndex };
-    }
-    return { type: 'none' };
+  // Enter reveal flips every evaluated tile in column order, left to right.
+  if (isRevealingRow && status !== 'empty') {
+    return { type: 'reveal', index: colIndex };
   }
   if (isLossFlipToEmpty) return { type: 'lossFlipToEmpty', delay };
-  // Play Again must beat the settled `losing` count-up so the red answer
-  // row click-clacks away with THE / WORD / WAS instead of sitting still.
-  if (isRestartFlipToEmpty) return { type: 'restartFlipToEmpty', delay };
   if (isRevealCell) return { type: 'losing', index: colIndex };
   if (isPhase2SplitFlap) return { type: 'lossPhase2Reveal', delay };
   // Typed guess letter — same `letterEnter` drum as `/test/click-clack-lab`.

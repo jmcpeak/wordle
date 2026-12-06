@@ -8,22 +8,13 @@ import Slider from '@mui/material/Slider';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
-import { useCallback, useEffect, useState } from 'react';
-import { useShallow } from 'zustand/react/shallow';
+import { useEffect, useMemo, useState } from 'react';
 import DefinitionButton from '@/components/DefinitionButton';
 import GuessGrid from '@/components/GuessGrid';
 import WinSnackbar, {
   IOS_STANDALONE_MIN_INSET_PX,
 } from '@/components/WinSnackbar';
-import {
-  GAME_STATE,
-  MAX_GUESSES,
-  SUBMISSION_STATUS,
-  WIN_ANIMATION_DURATION_MS,
-} from '@/constants';
-import { useGameStore } from '@/store/gameStore';
-import type { LetterStatus } from '@/types';
-import { checkGuess } from '@/utils/gameLogic';
+import { MAX_GUESSES, WIN_ANIMATION_DURATION_MS } from '@/constants';
 import { getWinCongratulationsMessage } from '@/utils/winCongratulations';
 
 const TEST_SOLUTION = 'CRANE';
@@ -119,69 +110,12 @@ function readPreviewFlags(): PreviewFlags {
   };
 }
 
-function letterStatusesForGuesses(
-  guesses: string[],
-  solution: string,
-): Record<string, LetterStatus> {
-  const newLetterStatuses: Record<string, LetterStatus> = {};
-  guesses.forEach((guess) => {
-    const guessStatuses = checkGuess(guess, solution);
-    guess.split('').forEach((letter, i) => {
-      const status = guessStatuses[i];
-      const currentStatus = newLetterStatuses[letter];
-
-      if (status === 'correct') {
-        newLetterStatuses[letter] = 'correct';
-      } else if (status === 'present' && currentStatus !== 'correct') {
-        newLetterStatuses[letter] = 'present';
-      } else if (
-        status === 'absent' &&
-        currentStatus !== 'correct' &&
-        currentStatus !== 'present'
-      ) {
-        newLetterStatuses[letter] = 'absent';
-      }
-    });
-  });
-  return newLetterStatuses;
-}
-
-function guessesForAttempts(attemptCount: number, won: boolean): string[] {
-  const fillers = FILLER_GUESSES.slice(0, Math.max(attemptCount - 1, 0));
-  return won ? [...fillers, TEST_SOLUTION] : [...fillers];
-}
-
-function applyPreWinState(attemptCount: number) {
-  const guesses = guessesForAttempts(attemptCount, false);
-  useGameStore.setState({
-    solution: TEST_SOLUTION,
-    guesses,
-    currentGuess: '',
-    gameState: GAME_STATE.PLAYING,
-    hasInitialized: true,
-    message: '',
-    messageSeverity: 'info',
-    letterStatuses: letterStatusesForGuesses(guesses, TEST_SOLUTION),
-    submissionStatus: SUBMISSION_STATUS.IDLE,
-    isSubmitting: false,
-  });
-}
-
-function applyWinState(attemptCount: number) {
-  const guesses = guessesForAttempts(attemptCount, true);
-  useGameStore.setState({
-    solution: TEST_SOLUTION,
-    guesses,
-    currentGuess: '',
-    gameState: GAME_STATE.WON,
-    hasInitialized: true,
-    message: getWinCongratulationsMessage(guesses.length),
-    messageSeverity: 'info',
-    letterStatuses: letterStatusesForGuesses(guesses, TEST_SOLUTION),
-    submissionStatus: SUBMISSION_STATUS.SUCCESS,
-    isSubmitting: false,
-  });
-}
+type WinPreviewPhase =
+  | 'ready'
+  | 'replaying'
+  | 'animating'
+  | 'showSnackbar'
+  | 'dismissed';
 
 /**
  * Replayable harness for the win celebration (green reveal + count-up settle)
@@ -191,19 +125,8 @@ function applyWinState(attemptCount: number) {
  * Quick preview: `https://localhost:3000/test/win#snackbar,ios`
  */
 export default function TestWinPage() {
-  const { solution, guesses, currentGuess, gameState, message } = useGameStore(
-    useShallow((s) => ({
-      solution: s.solution,
-      guesses: s.guesses,
-      currentGuess: s.currentGuess,
-      gameState: s.gameState,
-      message: s.message,
-    })),
-  );
-  const clearMessage = useGameStore((s) => s.clearMessage);
-
   const [attemptCount, setAttemptCount] = useState(DEFAULT_ATTEMPT_COUNT);
-  const [animating, setAnimating] = useState(false);
+  const [phase, setPhase] = useState<WinPreviewPhase>('ready');
   const [simulateIosPwa, setSimulateIosPwa] = useState(false);
   const [simulatedInsetPx, setSimulatedInsetPx] = useState(
     DEFAULT_SIMULATED_INSET_PX,
@@ -212,60 +135,40 @@ export default function TestWinPage() {
   useEffect(() => {
     const flags = readPreviewFlags();
     setSimulateIosPwa(flags.ios);
-    applyPreWinState(DEFAULT_ATTEMPT_COUNT);
-    if (flags.snackbar) {
-      applyWinState(DEFAULT_ATTEMPT_COUNT);
-      setAnimating(false);
-    }
+    if (flags.snackbar) setPhase('showSnackbar');
   }, []);
 
   useEffect(() => {
-    if (gameState !== GAME_STATE.WON) {
-      setAnimating(false);
-      return;
+    if (phase === 'replaying') {
+      // The setup board is now committed. Append the answer on the next
+      // frame so GuessGrid sees a new submission, just like the first play.
+      const frame = requestAnimationFrame(() => setPhase('animating'));
+      return () => cancelAnimationFrame(frame);
     }
-    if (!animating) return;
+    if (phase !== 'animating') return;
     const timeoutId = setTimeout(() => {
-      setAnimating(false);
+      setPhase('showSnackbar');
     }, WIN_ANIMATION_DURATION_MS);
     return () => clearTimeout(timeoutId);
-  }, [animating, gameState]);
+  }, [phase]);
 
-  const playWin = useCallback(() => {
-    setAnimating(true);
-    applyWinState(attemptCount);
-  }, [attemptCount]);
-
-  const showSnackbarNow = useCallback(() => {
-    applyWinState(attemptCount);
-    setAnimating(false);
-  }, [attemptCount]);
-
-  const replay = useCallback(() => {
-    applyPreWinState(attemptCount);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setAnimating(true);
-        applyWinState(attemptCount);
-      });
-    });
-  }, [attemptCount]);
-
-  const selectAttemptCount = useCallback((nextCount: number) => {
+  const selectAttemptCount = (nextCount: number) => {
     setAttemptCount(nextCount);
-    applyPreWinState(nextCount);
-  }, []);
+    setPhase('ready');
+  };
 
-  const gameOver = gameState === GAME_STATE.WON;
-  const canPlay = gameState === GAME_STATE.PLAYING && !animating;
-  const canReplay = gameState === GAME_STATE.WON && !animating;
-  const snackbarMessage = animating ? '' : message;
+  const gameOver = phase !== 'ready' && phase !== 'replaying';
+  const guesses = useMemo(() => {
+    const fillers = FILLER_GUESSES.slice(0, attemptCount - 1);
+    return gameOver ? [...fillers, TEST_SOLUTION] : fillers;
+  }, [attemptCount, gameOver]);
+  const isPlaying = phase === 'animating' || phase === 'replaying';
+  const snackbarMessage =
+    phase === 'showSnackbar' ? getWinCongratulationsMessage(attemptCount) : '';
   const topPxOverride = simulateIosPwa
     ? simulatedInsetPx + SNACKBAR_EXTRA_PX
     : undefined;
-  const resolvedTopPx =
-    topPxOverride ??
-    SNACKBAR_EXTRA_PX + (simulateIosPwa ? simulatedInsetPx : 0);
+  const resolvedTopPx = topPxOverride ?? SNACKBAR_EXTRA_PX;
 
   return (
     <Box sx={PAGE_ROOT_SX}>
@@ -284,13 +187,13 @@ export default function TestWinPage() {
           local definition drawer for <strong>{TEST_SOLUTION}</strong>.
         </Typography>
         <GuessGrid
-          currentGuess={currentGuess}
+          currentGuess=""
           disabled
           gameOver={gameOver}
           guesses={guesses}
           isLost={false}
           shakeToken={0}
-          solution={solution}
+          solution={TEST_SOLUTION}
         />
         <Box sx={CONTROLS_SX}>
           <Typography variant="subtitle2" sx={ATTEMPT_LABEL_SX}>
@@ -303,7 +206,7 @@ export default function TestWinPage() {
                 variant={attemptCount === count ? 'contained' : 'outlined'}
                 sx={ATTEMPT_BUTTON_SX}
                 onClick={() => selectAttemptCount(count)}
-                disabled={animating}
+                disabled={isPlaying}
                 aria-pressed={attemptCount === count}
                 aria-label={`Win in ${count} ${count === 1 ? 'guess' : 'guesses'}`}
               >
@@ -312,13 +215,21 @@ export default function TestWinPage() {
             ))}
           </Stack>
           <Stack sx={BUTTON_ROW_SX}>
-            <Button variant="contained" onClick={playWin} disabled={!canPlay}>
+            <Button
+              variant="contained"
+              onClick={() => setPhase('animating')}
+              disabled={phase !== 'ready'}
+            >
               Play win
             </Button>
-            <Button variant="outlined" onClick={showSnackbarNow}>
+            <Button variant="outlined" onClick={() => setPhase('showSnackbar')}>
               Show snackbar
             </Button>
-            <Button variant="outlined" onClick={replay} disabled={!canReplay}>
+            <Button
+              variant="outlined"
+              onClick={() => setPhase('replaying')}
+              disabled={!gameOver || isPlaying}
+            >
               Replay
             </Button>
           </Stack>
@@ -379,7 +290,11 @@ export default function TestWinPage() {
       </Container>
       <WinSnackbar
         message={snackbarMessage}
-        onClose={clearMessage}
+        onClose={() =>
+          setPhase((current) =>
+            current === 'showSnackbar' ? 'dismissed' : current,
+          )
+        }
         simulateIosStandalone={simulateIosPwa}
         topPxOverride={topPxOverride}
       />

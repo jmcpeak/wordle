@@ -1,6 +1,9 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GAME_STATE, WIN_ANIMATION_DURATION_MS } from '@/constants';
+import {
+  REVEAL_TOTAL_DURATION_MS,
+  WIN_ANIMATION_DURATION_MS,
+} from '@/constants';
 import { useGameStore } from '@/store/gameStore';
 import { useI18nStore } from '@/store/i18nStore';
 import TestWinPage from '@/test/win/page';
@@ -39,31 +42,45 @@ describe('TestWinPage', () => {
 
   afterEach(() => {
     act(() => {
-      useGameStore.setState({
-        currentGuess: '',
-        gameState: GAME_STATE.LOADING,
-        guesses: [],
-        hasInitialized: false,
-        message: '',
-        messageSeverity: 'info',
-      });
       useI18nStore.setState({ locale: 'en-US', translations: {} });
     });
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it('shows congratulations after the win animation', () => {
     vi.useFakeTimers();
+    const liveGame = useGameStore.getState();
     renderWithTheme(<TestWinPage />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Play win' }));
     expect(screen.queryByText('Impressive!')).toBeNull();
 
-    act(() => {
-      vi.advanceTimersByTime(WIN_ANIMATION_DURATION_MS);
-    });
+    act(() => vi.advanceTimersByTime(REVEAL_TOTAL_DURATION_MS));
+    act(() =>
+      vi.advanceTimersByTime(
+        WIN_ANIMATION_DURATION_MS - REVEAL_TOTAL_DURATION_MS,
+      ),
+    );
 
     expect(screen.getByText('Impressive!')).toBeTruthy();
+    expect(useGameStore.getState()).toBe(liveGame);
+  });
+
+  it('starts a new reveal when replaying the win', () => {
+    vi.useFakeTimers();
+    renderWithTheme(<TestWinPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show snackbar' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
+    const winningCell = 'Row 3, Letter 1: C, correct';
+    expect(screen.queryByLabelText(winningCell)).toBeNull();
+
+    act(() => vi.advanceTimersToNextFrame());
+    const tile = screen.getByLabelText(winningCell);
+    expect(tile.style.getPropertyValue('--split-flap-start-border')).not.toBe(
+      '',
+    );
   });
 
   it('uses different copy for a first-guess win', () => {

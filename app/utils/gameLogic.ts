@@ -1,6 +1,27 @@
 import { WORD_LENGTH } from '@/constants';
 import type { LetterStatus } from '@/types';
 
+export type GuessHistory = {
+  guesses: readonly string[];
+  solution: string;
+};
+
+/** Match board changes in both the tile reveal and keyboard color sequence. */
+export function getGuessHistoryChange(
+  previous: GuessHistory,
+  next: GuessHistory,
+): 'same' | 'append' | 'replace' {
+  const added = next.guesses.length - previous.guesses.length;
+  if (
+    (added !== 0 && added !== 1) ||
+    previous.solution !== next.solution ||
+    !previous.guesses.every((guess, index) => guess === next.guesses[index])
+  ) {
+    return 'replace';
+  }
+  return added === 1 ? 'append' : 'same';
+}
+
 /**
  * Promote a single letter's status using correct > present > absent precedence.
  * Returns the new status for the letter.
@@ -40,7 +61,7 @@ export function accumulateGuessStatuses(
  * keyboard letter-status map (the same logic used in handleInput after each guess).
  */
 export function rebuildLetterStatuses(
-  guesses: string[],
+  guesses: readonly string[],
   solution: string,
 ): Record<string, LetterStatus> {
   const letterStatuses: Record<string, LetterStatus> = {};

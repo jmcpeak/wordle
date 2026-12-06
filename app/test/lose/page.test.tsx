@@ -1,6 +1,11 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GAME_STATE, LOSS_ANIMATION_DURATION_MS } from '@/constants';
+import {
+  LOSS_ANIMATION_DURATION_MS,
+  LOSS_PHASE2_DELAY_MS,
+  RESTART_SPLIT_FLAP_DURATION_MS,
+  REVEAL_TOTAL_DURATION_MS,
+} from '@/constants';
 import { useGameStore } from '@/store/gameStore';
 import { useI18nStore } from '@/store/i18nStore';
 import TestLosePage from '@/test/lose/page';
@@ -18,6 +23,10 @@ vi.mock('@/hooks/useStandaloneMode', () => ({
   useStandaloneMode: () => false,
   isIosDevice: () => false,
 }));
+
+function advance(ms: number) {
+  act(() => vi.advanceTimersByTime(ms));
+}
 
 describe('TestLosePage', () => {
   beforeEach(() => {
@@ -45,51 +54,58 @@ describe('TestLosePage', () => {
 
   afterEach(() => {
     act(() => {
-      useGameStore.setState({
-        currentGuess: '',
-        gameState: GAME_STATE.LOADING,
-        guesses: [],
-        hasInitialized: false,
-        message: '',
-        messageSeverity: 'info',
-      });
       useI18nStore.setState({ locale: 'en-US', translations: {} });
     });
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
-  it('exposes play again and definition after the loss animation', () => {
+  it('exposes play again and definition only after the loss sequence', () => {
     vi.useFakeTimers();
     renderWithTheme(<TestLosePage />);
 
     expect(screen.queryByRole('button', { name: 'Definition' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Play Again' })).toBeNull();
 
-    act(() => {
-      vi.advanceTimersByTime(LOSS_ANIMATION_DURATION_MS);
-    });
+    const revealAndClearMs = REVEAL_TOTAL_DURATION_MS + LOSS_PHASE2_DELAY_MS;
+    advance(REVEAL_TOTAL_DURATION_MS);
+    advance(LOSS_PHASE2_DELAY_MS);
+    expect(
+      screen.getByLabelText('Row 4, Letter 1: C, revealed answer'),
+    ).toBeTruthy();
+    advance(LOSS_ANIMATION_DURATION_MS - revealAndClearMs - 1);
+    expect(screen.queryByRole('button', { name: 'Play Again' })).toBeNull();
+    advance(1);
 
     expect(screen.getByRole('button', { name: 'Definition' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Play Again' })).toBeTruthy();
   });
 
-  it('hides the definition button when the game errors', () => {
+  it('replays the loss without touching the actual game or its API', () => {
     vi.useFakeTimers();
+    const liveGame = useGameStore.getState();
+    const fetchPreview = vi.fn();
+    vi.stubGlobal('fetch', fetchPreview);
     renderWithTheme(<TestLosePage />);
 
-    act(() => {
-      vi.advanceTimersByTime(LOSS_ANIMATION_DURATION_MS);
-    });
-    expect(screen.getByRole('button', { name: 'Definition' })).toBeTruthy();
+    advance(REVEAL_TOTAL_DURATION_MS);
+    advance(LOSS_PHASE2_DELAY_MS);
+    advance(
+      LOSS_ANIMATION_DURATION_MS -
+        REVEAL_TOTAL_DURATION_MS -
+        LOSS_PHASE2_DELAY_MS,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Play Again' }));
+    advance(400);
+    advance(RESTART_SPLIT_FLAP_DURATION_MS);
 
-    act(() => {
-      useGameStore.setState({ gameState: GAME_STATE.ERROR });
-    });
-    act(() => {
-      vi.advanceTimersByTime(400);
-    });
-
-    expect(screen.queryByRole('button', { name: 'Definition' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Play Again' })).toBeTruthy();
+    expect(
+      screen.getByLabelText('Row 6, Letter 1: B, not in word'),
+    ).toBeTruthy();
+    expect(
+      screen.queryByLabelText('Row 4, Letter 1: C, revealed answer'),
+    ).toBeNull();
+    expect(useGameStore.getState()).toBe(liveGame);
+    expect(fetchPreview).not.toHaveBeenCalled();
   });
 });

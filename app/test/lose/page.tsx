@@ -2,29 +2,25 @@
 
 import { Container, Stack } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
-import { useShallow } from 'zustand/react/shallow';
 import DefinitionButton from '@/components/DefinitionButton';
-import GameSnackbar from '@/components/GameSnackbar';
 import GameTitle from '@/components/GameTitle';
 import GuessGrid from '@/components/GuessGrid';
 import Keyboard from '@/components/Keyboard';
 import PlayAgainButton from '@/components/PlayAgainButton';
-import {
-  GAME_STATE,
-  LOSS_ANIMATION_DURATION_MS,
-  MAX_GUESSES,
-  RESTART_SPLIT_FLAP_DURATION_MS,
-  SUBMISSION_STATUS,
-  WIN_ANIMATION_DURATION_MS,
-} from '@/constants';
+import { GAME_STATE } from '@/constants';
 import { useDeferredLetterStatuses } from '@/hooks/useDeferredLetterStatuses';
-import { useKeyboard } from '@/hooks/useKeyboard';
-import { useShake } from '@/hooks/useShake';
-import { useGameStore } from '@/store/gameStore';
-import type { LetterStatus } from '@/types';
-import { checkGuess } from '@/utils/gameLogic';
+import { useGameRestartFlow } from '@/hooks/useGameRestartFlow';
+import { rebuildLetterStatuses } from '@/utils/gameLogic';
 
 const TEST_SOLUTION = 'CRANE';
+const PREVIOUS_GUESSES = ['WORDS', 'PLANT', 'STARE', 'CRATE', 'CLOUD'];
+const LOSING_GUESSES = [...PREVIOUS_GUESSES, 'BRAVE'];
+const PREVIOUS_STATUSES = rebuildLetterStatuses(
+  PREVIOUS_GUESSES,
+  TEST_SOLUTION,
+);
+const LOSING_STATUSES = rebuildLetterStatuses(LOSING_GUESSES, TEST_SOLUTION);
+const NOOP = () => {};
 
 const MAIN_SX = { mt: 4, textAlign: 'center' } as const;
 
@@ -33,198 +29,65 @@ const ACTION_STACK_SX = {
   justifyContent: 'center',
 } as const;
 
-/**
- * Test page for lose animation.
- * Sets up a game state where the user loses after MAX_GUESSES incorrect guesses.
- * Includes rows with colored backgrounds (red for incorrect, yellow for present).
- * No database updates are made.
- */
-export default function TestLosePage() {
-  const {
-    solution,
-    guesses,
-    currentGuess,
-    gameState,
-    message,
-    messageSeverity,
-    letterStatuses,
-    submissionErrorCount,
-    isSubmitting,
-  } = useGameStore(
-    useShallow((s) => ({
-      solution: s.solution,
-      guesses: s.guesses,
-      currentGuess: s.currentGuess,
-      gameState: s.gameState,
-      message: s.message,
-      messageSeverity: s.messageSeverity,
-      letterStatuses: s.letterStatuses,
-      submissionErrorCount: s.submissionErrorCount,
-      isSubmitting: s.isSubmitting,
-    })),
-  );
-
-  const handleInput = useGameStore((s) => s.handleInput);
-  const handleRestart = useGameStore((s) => s.handleRestart);
-  const clearMessage = useGameStore((s) => s.clearMessage);
+function LossPreview({ onReplay }: { onReplay: () => void }) {
+  const [isLost, setIsLost] = useState(false);
+  const guesses = isLost ? LOSING_GUESSES : PREVIOUS_GUESSES;
   const displayedLetterStatuses = useDeferredLetterStatuses(
-    letterStatuses,
+    isLost ? LOSING_STATUSES : PREVIOUS_STATUSES,
     guesses,
-    solution,
+    TEST_SOLUTION,
   );
-  const { shakeToken, triggerShake } = useShake();
-  const [playAgainVisible, setPlayAgainVisible] = useState(false);
-  const [playAgainExiting, setPlayAgainExiting] = useState(false);
-  const [isRestarting, setIsRestarting] = useState(false);
+  const { restartPhase, startRestartExit, markRestarting } = useGameRestartFlow(
+    {
+      gameState: isLost ? GAME_STATE.LOST : GAME_STATE.PLAYING,
+      onRestart: onReplay,
+    },
+  );
+  const showEndActions = restartPhase === 'showButton';
 
-  // Set up lose state on mount with various colored rows
+  // Commit the starting board first so the final guess enters through the
+  // same reveal transition as it does in the game.
   useEffect(() => {
-    // Mix of incorrect (red), present (yellow), and correct (green) guesses
-    // This tests the split-flap animation on rows with different colored backgrounds
-    const testGuesses = [
-      'WORDS', // All absent (red) - tests red row animation
-      'PLANT', // Mix: P absent, L absent, A present, N present, T absent
-      'STARE', // Mix: S absent, T absent, A correct, R present, E present
-      'CRATE', // Mix: C correct, R correct, A correct, T absent, E correct
-      'CRANE', // All correct (green) - tests green row animation
-      'BRAVE', // Mix: B absent, R correct, A correct, V absent, E correct
-    ];
-
-    // Calculate letter statuses from guesses
-    const newLetterStatuses: Record<string, LetterStatus> = {};
-    testGuesses.forEach((guess) => {
-      const guessStatuses = checkGuess(guess, TEST_SOLUTION);
-      guess.split('').forEach((letter, i) => {
-        const status = guessStatuses[i];
-        const currentStatus = newLetterStatuses[letter];
-
-        if (status === 'correct') {
-          newLetterStatuses[letter] = 'correct';
-        } else if (status === 'present' && currentStatus !== 'correct') {
-          newLetterStatuses[letter] = 'present';
-        } else if (
-          status === 'absent' &&
-          currentStatus !== 'correct' &&
-          currentStatus !== 'present'
-        ) {
-          newLetterStatuses[letter] = 'absent';
-        }
-      });
-    });
-
-    useGameStore.setState({
-      solution: TEST_SOLUTION,
-      guesses: testGuesses.slice(0, MAX_GUESSES), // Use all guesses to trigger loss
-      currentGuess: '',
-      gameState: GAME_STATE.LOST,
-      hasInitialized: true,
-      message: '', // No snackbar message for losses
-      messageSeverity: 'error',
-      retryAction: null,
-      letterStatuses: newLetterStatuses,
-      submissionStatus: SUBMISSION_STATUS.IDLE,
-      submissionErrorCount: 0,
-      isSubmitting: false,
-    });
+    setIsLost(true);
   }, []);
-
-  const gameOver =
-    gameState === GAME_STATE.WON || gameState === GAME_STATE.LOST;
-  const inputDisabled = isSubmitting || gameState !== GAME_STATE.PLAYING;
-  const showEndActions =
-    (gameOver || gameState === GAME_STATE.ERROR) &&
-    playAgainVisible &&
-    !playAgainExiting &&
-    !isRestarting;
-
-  useEffect(() => {
-    if (gameState === GAME_STATE.WON) {
-      setPlayAgainVisible(false);
-      // Show button after win animation completes
-      const timeoutId = setTimeout(() => {
-        setPlayAgainVisible(true);
-      }, WIN_ANIMATION_DURATION_MS);
-      return () => clearTimeout(timeoutId);
-    }
-    if (gameState === GAME_STATE.ERROR) {
-      setPlayAgainVisible(true);
-      return;
-    }
-    if (gameState === GAME_STATE.LOST) {
-      setPlayAgainVisible(false);
-      // Show button after loss animation completes
-      const timeoutId = setTimeout(() => {
-        setPlayAgainVisible(true);
-      }, LOSS_ANIMATION_DURATION_MS);
-      return () => clearTimeout(timeoutId);
-    }
-    setPlayAgainVisible(false);
-  }, [gameState]);
-
-  const handleRestartAndReset = useCallback(() => {
-    setPlayAgainExiting(true);
-  }, []);
-
-  const handlePlayAgainExited = useCallback(() => {
-    setPlayAgainExiting(false);
-    setIsRestarting(true);
-  }, []);
-
-  useEffect(() => {
-    if (!isRestarting) return;
-    const timeoutId = setTimeout(() => {
-      handleRestart();
-      setIsRestarting(false);
-    }, RESTART_SPLIT_FLAP_DURATION_MS);
-    return () => clearTimeout(timeoutId);
-  }, [isRestarting, handleRestart]);
-
-  useEffect(() => {
-    if (submissionErrorCount > 0) {
-      triggerShake();
-    }
-  }, [submissionErrorCount, triggerShake]);
-
-  useKeyboard(handleInput, inputDisabled);
-
-  const handleSnackbarClose = useCallback(() => {
-    clearMessage();
-  }, [clearMessage]);
 
   return (
-    <Container component="main" id="main-content" sx={MAIN_SX}>
-      <GameTitle />
+    <>
       <GuessGrid
-        currentGuess={currentGuess}
-        disabled={inputDisabled}
-        gameOver={gameOver}
+        currentGuess=""
+        gameOver={isLost}
         guesses={guesses}
-        isLost={gameState === GAME_STATE.LOST}
-        isRestarting={isRestarting}
-        shakeToken={shakeToken}
-        solution={solution}
+        isLost={isLost}
+        isRestarting={restartPhase === 'restarting'}
+        shakeToken={0}
+        solution={TEST_SOLUTION}
       />
       <Stack direction="row" spacing={1.5} sx={ACTION_STACK_SX}>
         <PlayAgainButton
           visible={showEndActions}
-          onClick={handleRestartAndReset}
-          onExited={handlePlayAgainExited}
+          onClick={startRestartExit}
+          onExited={markRestarting}
         />
-        <DefinitionButton
-          visible={showEndActions && gameOver}
-          word={solution}
-        />
+        <DefinitionButton visible={showEndActions} word={TEST_SOLUTION} />
       </Stack>
       <Keyboard
-        disabled={inputDisabled}
+        disabled
+        visuallyDisabled={restartPhase !== 'idle'}
         letterStatuses={displayedLetterStatuses}
-        onKeyPress={handleInput}
+        onKeyPress={NOOP}
       />
-      <GameSnackbar
-        message={message}
-        onClose={handleSnackbarClose}
-        severity={messageSeverity}
-      />
+    </>
+  );
+}
+
+export default function TestLosePage() {
+  const [replayKey, setReplayKey] = useState(0);
+  const replay = useCallback(() => setReplayKey((key) => key + 1), []);
+
+  return (
+    <Container component="main" id="main-content" sx={MAIN_SX}>
+      <GameTitle />
+      <LossPreview key={replayKey} onReplay={replay} />
     </Container>
   );
 }

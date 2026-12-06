@@ -12,7 +12,11 @@ import {
 import { useLossPhase } from '@/hooks/useLossPhase';
 import { useTranslation } from '@/store/i18nStore';
 import type { LetterStatus } from '@/types';
-import { checkGuess } from '@/utils/gameLogic';
+import {
+  checkGuess,
+  type GuessHistory,
+  getGuessHistoryChange,
+} from '@/utils/gameLogic';
 import {
   createLossRevealRows,
   getLossGridCellLetter,
@@ -31,6 +35,10 @@ type GuessGridProps = {
   /** Increments per invalid guess; 0 = not shaking. See `useShake`. */
   shakeToken: number;
   solution: string;
+};
+
+type RevealState = GuessHistory & {
+  rowIndex: number | null;
 };
 
 const ROW_INDICES = Array.from({ length: MAX_GUESSES }, (_, index) => index);
@@ -64,49 +72,47 @@ export default memo(function GuessGrid({
   solution,
 }: GuessGridProps) {
   const { t } = useTranslation();
-  const lossPhase = useLossPhase(isLost);
 
-  const [revealState, setRevealState] = useState<{
-    guessCount: number;
-    rowIndex: number | null;
-  }>(() => ({ guessCount: guesses.length, rowIndex: null }));
+  const [revealState, setRevealState] = useState<RevealState>(() => ({
+    guesses,
+    solution,
+    rowIndex: null,
+  }));
 
-  // Derive the revealing row during render when guesses grow so the first paint
-  // already uses the flip animation (useEffect would flash final colors for a frame).
-  let activeRevealingRowIndex = revealState.rowIndex;
-  if (guesses.length > revealState.guessCount) {
-    activeRevealingRowIndex = guesses.length - 1;
-    setRevealState({
-      guessCount: guesses.length,
-      rowIndex: activeRevealingRowIndex,
-    });
-  } else if (guesses.length < revealState.guessCount) {
-    activeRevealingRowIndex = null;
-    setRevealState({ guessCount: guesses.length, rowIndex: null });
+  // Start the reveal on the same paint as a submission. A loaded or replaced
+  // board is not a submission, even if it happens to contain more guesses.
+  let activeRevealingRow = revealState.rowIndex;
+  if (guesses !== revealState.guesses || solution !== revealState.solution) {
+    const change = getGuessHistoryChange(revealState, { guesses, solution });
+    if (change === 'append') activeRevealingRow = guesses.length - 1;
+    if (change === 'replace') activeRevealingRow = null;
+    setRevealState({ guesses, solution, rowIndex: activeRevealingRow });
   }
 
+  const { rowIndex: revealingRow } = revealState;
   useEffect(() => {
-    if (revealState.rowIndex === null) return;
+    if (revealingRow === null) return;
     const timer = setTimeout(
       () =>
-        setRevealState((current) => ({
-          ...current,
-          rowIndex: null,
-        })),
+        setRevealState((current) =>
+          current.rowIndex === revealingRow
+            ? { ...current, rowIndex: null }
+            : current,
+        ),
       REVEAL_TOTAL_DURATION_MS,
     );
     return () => clearTimeout(timer);
-  }, [revealState.rowIndex]);
+  }, [revealingRow]);
+
+  // The final guess gets the same full reveal window as any other guess.
+  // Only then may the loss sequence clear or replace the board.
+  const lossActive = isLost && activeRevealingRow === null;
+  const lossPhase = useLossPhase(lossActive);
 
   const completedRowStatuses = useMemo(
     () => guesses.map((guess) => checkGuess(guess, solution)),
     [guesses, solution],
   );
-
-  const splitFlapActive =
-    (isLost &&
-      (lossPhase === 'flipToEmpty' || lossPhase === 'flipToSolution')) ||
-    isRestarting;
 
   const statusLabels = useMemo(
     () => ({
@@ -132,9 +138,9 @@ export default memo(function GuessGrid({
   const lossRowFlags = useMemo(
     () =>
       ROW_INDICES.map((rowIndex) =>
-        getLossRowFlags(isLost, lossPhase, rowIndex),
+        getLossRowFlags(lossActive, lossPhase, rowIndex),
       ),
-    [isLost, lossPhase],
+    [lossActive, lossPhase],
   );
 
   const getStatusLabel = useCallback(
@@ -163,15 +169,14 @@ export default memo(function GuessGrid({
         const isWinningRow =
           !isLost &&
           !isRestarting &&
-          !splitFlapActive &&
           gameOver &&
           isCompleted &&
           guesses[rowIndex] === solution &&
-          activeRevealingRowIndex === null;
+          activeRevealingRow === null;
 
-        const isRevealingRow = activeRevealingRowIndex === rowIndex;
+        const isRevealingRow = activeRevealingRow === rowIndex;
 
-        const isLossFlipToEmpty = isLost && lossPhase === 'flipToEmpty';
+        const isLossFlipToEmpty = lossActive && lossPhase === 'flipToEmpty';
         const isRestartFlipToEmpty = isRestarting;
         const lossFlags = lossRowFlags[rowIndex];
         if (!lossFlags) return null;
@@ -180,7 +185,7 @@ export default memo(function GuessGrid({
           <LetterRow key={`row-${rowIndex}`} shakeToken={rowShakeToken}>
             {COLUMN_INDICES.map((colIndex) => {
               const letter = getLossGridCellLetter(
-                isLost,
+                lossActive,
                 lossPhase,
                 lossFlags,
                 lossRevealRows,
@@ -189,7 +194,7 @@ export default memo(function GuessGrid({
                 solution,
               );
               const status = getLossGridCellStatus(
-                isLost,
+                lossActive,
                 lossPhase,
                 lossRevealRows,
                 colIndex,
