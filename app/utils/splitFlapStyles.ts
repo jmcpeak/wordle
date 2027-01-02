@@ -1,5 +1,4 @@
-import type { Theme } from '@mui/material/styles';
-import { keyframes } from '@mui/system';
+import { keyframes, type Theme } from '@mui/material/styles';
 import type { CSSProperties } from 'react';
 import {
   getRevealFlipDelayMs,

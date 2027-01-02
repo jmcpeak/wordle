@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "mui-mcp": {
+      "type": "stdio",
+      "command": "/bin/zsh",
+      "args": [
+        "-c",
+        "for d in \"$HOME\"/.nvm/versions/node/*/bin(N) /opt/homebrew/bin /usr/local/bin; do [ -d \"$d\" ] && PATH=\"$d:$PATH\"; done; export PATH; exec npx -y @mui/mcp@latest"
+      ]
+    }
+  }
+}

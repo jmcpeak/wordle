@@ -34,8 +34,6 @@ const DRAWER_SX = {
 const DRAWER_SLOT_PROPS = {
   paper: {
     'aria-labelledby': 'definition-drawer-title',
-    'aria-modal': true,
-    role: 'dialog',
     sx: {
       borderTopLeftRadius: 16,
       borderTopRightRadius: 16,

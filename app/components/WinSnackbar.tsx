@@ -2,8 +2,7 @@
 
 import Slide from '@mui/material/Slide';
 import Snackbar from '@mui/material/Snackbar';
-import type { SxProps, Theme } from '@mui/material/styles';
-import type { SystemStyleObject } from '@mui/system';
+import type { CSSObject, SxProps, Theme } from '@mui/material/styles';
 import { memo, useState } from 'react';
 import { useSafeAreaTopOffset } from '@/hooks/useSafeAreaTopOffset';
 import { isIosDevice, useStandaloneMode } from '@/hooks/useStandaloneMode';
@@ -17,7 +16,7 @@ const ANCHOR_ORIGIN = {
 
 const SLOTS = { transition: Slide };
 
-const CONTENT_SX: SystemStyleObject<Theme> = {
+const CONTENT_SX: CSSObject = {
   cursor: 'pointer',
   flexGrow: 0,
   width: 'fit-content',
