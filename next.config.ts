@@ -30,18 +30,9 @@ function getBuildLabel(): string {
   return sha ? `${v} · ${sha}` : v;
 }
 
-/** Commit date (UTC), not clock time, so client bundles stay cache-stable. */
+/** Raw commit ISO; formatted in the viewer's timezone by BuildVersionFooter. */
 function getBuildDate(): string {
-  const iso = git('git log -1 --format=%cI');
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+  return git('git log -1 --format=%cI') ?? '';
 }
 
 const withSerwist = withSerwistInit({

@@ -1,10 +1,12 @@
 'use client';
 
 import { Box, Stack, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
 import { useTranslation } from '@/store/i18nStore';
+import { formatBuildDate } from '@/utils/buildDate';
 
 const BUILD_LABEL = process.env.NEXT_PUBLIC_BUILD_LABEL;
-const BUILD_DATE = process.env.NEXT_PUBLIC_BUILD_DATE;
+const BUILD_DATE_ISO = process.env.NEXT_PUBLIC_BUILD_DATE;
 
 const ROOT_SX = {
   mt: 3,
@@ -54,6 +56,12 @@ const BUILD_ID_SX = {
  */
 export default function BuildVersionFooter() {
   const { t } = useTranslation();
+  // Format after mount so the date follows the viewer's timezone without
+  // an SSR/hydration mismatch (the server may be in UTC).
+  const [buildDate, setBuildDate] = useState('');
+  useEffect(() => {
+    if (BUILD_DATE_ISO) setBuildDate(formatBuildDate(BUILD_DATE_ISO));
+  }, []);
 
   if (!BUILD_LABEL) {
     return null;
@@ -69,11 +77,11 @@ export default function BuildVersionFooter() {
         <Typography component="span" variant="caption" sx={BUILD_ID_SX}>
           {BUILD_LABEL}
         </Typography>
-        {BUILD_DATE ? (
+        {buildDate ? (
           <>
             <Box aria-hidden sx={DOT_SX} />
             <Typography component="span" variant="caption" sx={BUILD_ID_SX}>
-              {BUILD_DATE}
+              {buildDate}
             </Typography>
           </>
         ) : null}
