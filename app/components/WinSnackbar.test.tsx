@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WinSnackbar from '@/components/WinSnackbar';
 import { renderWithTheme } from '@/testUtils/renderWithTheme';
@@ -91,5 +91,25 @@ describe('WinSnackbar', () => {
       vi.advanceTimersByTime(1);
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes when clicked', () => {
+    const onClose = vi.fn();
+    renderWithTheme(<WinSnackbar message="Splendid!" onClose={onClose} />);
+
+    fireEvent.click(screen.getByText('Splendid!'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the message text visible while closing animation runs', () => {
+    const { rerender } = renderWithTheme(
+      <WinSnackbar message="Splendid!" onClose={() => {}} />,
+    );
+
+    expect(screen.getByText('Splendid!')).toBeTruthy();
+
+    rerender(<WinSnackbar message="" onClose={() => {}} />);
+
+    expect(screen.getByText('Splendid!')).toBeTruthy();
   });
 });

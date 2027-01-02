@@ -4,7 +4,7 @@ import Slide from '@mui/material/Slide';
 import Snackbar from '@mui/material/Snackbar';
 import type { SxProps, Theme } from '@mui/material/styles';
 import type { SystemStyleObject } from '@mui/system';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { useSafeAreaTopOffset } from '@/hooks/useSafeAreaTopOffset';
 import { isIosDevice, useStandaloneMode } from '@/hooks/useStandaloneMode';
 
@@ -18,6 +18,7 @@ const ANCHOR_ORIGIN = {
 const SLOTS = { transition: Slide };
 
 const CONTENT_SX: SystemStyleObject<Theme> = {
+  cursor: 'pointer',
   flexGrow: 0,
   width: 'fit-content',
   minWidth: 'unset',
@@ -89,6 +90,10 @@ export default memo(function WinSnackbar({
     iosStandalone ? IOS_STANDALONE_MIN_INSET_PX : 0,
   );
   const topPx = topPxOverride ?? measuredTopPx;
+  const [displayedMessage, setDisplayedMessage] = useState(message);
+  if (message && message !== displayedMessage) {
+    setDisplayedMessage(message);
+  }
 
   return (
     <Snackbar
@@ -98,7 +103,8 @@ export default memo(function WinSnackbar({
         if (reason !== 'timeout') return;
         onClose();
       }}
-      message={message}
+      onClick={onClose}
+      message={displayedMessage}
       anchorOrigin={ANCHOR_ORIGIN}
       slots={SLOTS}
       slotProps={SLOT_PROPS}

@@ -12,6 +12,12 @@ export const TEST_PAGES = [
       'Win animation with a configurable number of attempts: green reveal, count-up and settle. Preview the congratulations snackbar, simulate the iOS PWA Dynamic Island inset, and open the definition drawer.',
   },
   {
+    href: '/test/win-snackbar',
+    title: 'Win snackbar',
+    description:
+      'Preview all win congratulations snackbar messages, click-to-dismiss, auto-hide timing, and smooth slide-out animation.',
+  },
+  {
     href: '/test/lose',
     title: 'Lose',
     description:
